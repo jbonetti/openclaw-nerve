@@ -51,3 +51,10 @@ server/data/kanban/audit.log
 server-dist/data/kanban/tasks.json
 server-dist/data/kanban/audit.log
 node_modules
+
+# Local env backups (.bak-* form; .env.backup* above missed these)
+.env.bak*
+# Rotated+compressed logs (*.log above does not match *.log.N.gz)
+*.log.*.gz
+# Pre-patch source backups
+*.bak-*
