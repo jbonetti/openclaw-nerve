@@ -57,6 +57,19 @@ export function checkPrerequisites(opts?: { quiet?: boolean }): PrereqResult {
     if (tailscaleIp) success(`Tailscale detected (${tailscaleIp})`);
     else if (tailscale.authenticated && tailscale.dnsName) success(`Tailscale detected (${tailscale.dnsName})`);
     else warn('Tailscale installed but not connected');
+
+    const ph = tailscale.pathHealth;
+    if (tailscale.authenticated && ph) {
+      if (ph.healthy && ph.peers.relayed === 0) {
+        success(`Tailscale path healthy${ph.homeDerp ? ` (home DERP: ${ph.homeDerp})` : ''}`);
+      } else {
+        for (const w of ph.warnings) warn(`Tailscale: ${w}`);
+        if (ph.peers.relayed > 0) {
+          const n = ph.peers.relayed;
+          warn(`${n} peer${n === 1 ? '' : 's'} relayed via DERP (no direct path)`);
+        }
+      }
+    }
   }
 
   return { nodeOk, nodeVersion, npmOk, ffmpegOk, opensslOk, tailscaleOk, tailscaleIp, tailscale };

@@ -3,6 +3,7 @@ import {
   normalizeDnsName,
   extractServeOrigins,
   parseTailscaleStatus,
+  parseTailscalePathHealth,
   getTailscaleState,
 } from './tailscale.js';
 
@@ -85,6 +86,53 @@ describe('parseTailscaleStatus', () => {
   });
 });
 
+describe('parseTailscalePathHealth', () => {
+  it('reports healthy with no warnings and home DERP when Health is empty', () => {
+    expect(parseTailscalePathHealth({
+      Health: [],
+      Self: { Relay: 'tor' },
+      Peer: {},
+    })).toEqual({
+      healthy: true,
+      warnings: [],
+      homeDerp: 'tor',
+      peers: { total: 0, online: 0, direct: 0, relayed: 0 },
+    });
+  });
+
+  it('surfaces Tailscale Health warnings and marks unhealthy', () => {
+    const result = parseTailscalePathHealth({
+      Health: ['DERP region tor is unreachable', '  '],
+      Self: { Relay: '' },
+    });
+    expect(result.healthy).toBe(false);
+    expect(result.warnings).toEqual(['DERP region tor is unreachable']);
+    expect(result.homeDerp).toBeNull();
+  });
+
+  it('classifies online peers as direct or relayed by CurAddr', () => {
+    expect(parseTailscalePathHealth({
+      Health: [],
+      Self: { Relay: 'tor' },
+      Peer: {
+        keyDirect: { Online: true, CurAddr: '100.64.0.9:41641', Relay: '' },
+        keyRelayed: { Online: true, CurAddr: '', Relay: 'sea' },
+        keyOffline: { Online: false, CurAddr: '', Relay: 'sea' },
+      },
+    }).peers).toEqual({ total: 3, online: 2, direct: 1, relayed: 1 });
+  });
+
+  it('is defensive against missing or malformed fields', () => {
+    expect(parseTailscalePathHealth({})).toEqual({
+      healthy: true,
+      warnings: [],
+      homeDerp: null,
+      peers: { total: 0, online: 0, direct: 0, relayed: 0 },
+    });
+    expect(parseTailscalePathHealth(null).healthy).toBe(true);
+  });
+});
+
 describe('getTailscaleState', () => {
   it('returns installed false when tailscale is unavailable', () => {
     const exec = () => {
@@ -97,6 +145,28 @@ describe('getTailscaleState', () => {
       ipv4: null,
       dnsName: null,
       serveOrigins: [],
+      pathHealth: null,
+    });
+  });
+
+  it('populates pathHealth from the same status json without extra processes', () => {
+    const statusJson = JSON.stringify({
+      Health: [],
+      Self: { DNSName: `${EXAMPLE_TS_DNS}.`, TailscaleIPs: [EXAMPLE_TS_IPV4], Relay: 'tor' },
+      Peer: { k: { Online: true, CurAddr: '100.64.0.9:41641' } },
+    });
+    const exec = ((command: string) => {
+      if (command.includes('command -v tailscale')) return '';
+      if (command.includes('tailscale status --json')) return statusJson;
+      throw new Error('serve inactive');
+    }) as never;
+
+    const state = getTailscaleState(exec);
+    expect(state.pathHealth).toEqual({
+      healthy: true,
+      warnings: [],
+      homeDerp: 'tor',
+      peers: { total: 1, online: 1, direct: 1, relayed: 0 },
     });
   });
 });
