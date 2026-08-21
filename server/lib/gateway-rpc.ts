@@ -110,7 +110,7 @@ function buildConnectParams(nonce: string) {
 
   return {
     minProtocol: 3,
-    maxProtocol: 3,
+    maxProtocol: 4,
     client: {
       id: clientId,
       version: '0.1.0',
